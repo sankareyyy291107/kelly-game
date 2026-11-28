@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Kelly’s Starlit Bunny Quest</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#070a1c;font-family:monospace;color:#fff;user-select:none}
+canvas{display:block;width:100vw;height:100vh;image-rendering:pixelated;touch-action:none}
+#hud{position:fixed;top:10px;left:10px;background:rgba(8,10,28,.7);border:2px solid #7fd8ff;padding:8px 10px;font-size:13px}
+#hint{position:fixed;bottom:10px;left:50%;transform:translateX(-50%);background:rgba(8,10,28,.7);border:2px solid #ff9ec4;padding:6px 10px;font-size:11px;text-align:center;max-width:94vw}
+#pad{position:fixed;bottom:24px;left:20px;width:120px;height:120px;border:3px solid #7fd8ff;border-radius:50%;background:rgba(127,216,255,.08)}
+#knob{position:absolute;width:48px;height:48px;border-radius:50%;background:#7fd8ff;left:33px;top:33px}
+#start,#popup{position:fixed;inset:0;display:grid;place-items:center;background:rgba(4,6,18,.92);padding:18px;text-align:center}
+#start{z-index:5}
+#popup{display:none}
+.panel{max-width:520px;width:100%;background:#0d1230;border:4px solid #ff9ec4;padding:24px}
+h1{color:#ff9ec4;font-size:26px;margin-bottom:10px;text-shadow:0 0 12px #ff5d8f}
+h2{color:#7fd8ff;font-size:20px;margin-bottom:10px}
+p{font-size:15px;line-height:1.6;white-space:pre-wrap;color:#eaf2ff}
+button{margin-top:16px;background:#ff5d8f;color:#fff;border:0;padding:12px 22px;font-family:monospace;font-size:15px;box-shadow:0 0 14px #ff5d8f}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">HEARTS: <span id="n">0</span>/5</div>
+<div id="hint">MOVE: JOYSTICK / WASD / ARROWS<br>COLLECT ALL 5 BUNNY LETTERS</div>
+<div id="pad"><div id="knob"></div></div>
+<div id="start"><div class="panel"><h1>KELLY’S STARLIT BUNNY QUEST</h1><p>Five little bunnies are hiding beneath the stars.<br>Find them all and read the letters they left for you. 💌</p><button onclick="startGame()">PRESS START</button></div></div>
+<div id="popup"><div class="panel"><h2 id="t"></h2><p id="b"></p><button onclick="closePopup()">CLOSE</button></div></div>
+<script>
+const LETTERS=[
+{t:"LETTER 1",b:"Happy birthday my dear kellyyyy omg time does fly from calling you granny now you have really become a granny omg 😭 you have changed alot in this one year alot changed between us in this one year too and im so happy for you now ill add other things in my other letter"},
+{t:"LETTER 2",b:"Hey birthday girl + almost my girlfriend i can’t believe you js turned 19 u were sooo smoll back then but now you are a grown woman im so happy for you and im happy that i got the opportunity to be a part of you and part of your life too im sooo grateful to have you in my life i love youuuuuu 😭🧿"},
+{t:"LETTER 3",b:"Omg you so fast with finding all the letter good job my kylie i hope you are having fun playing this smoll game of mine,now find the remaining letters heheh"},
+{t:"LETTER 4",b:"Wow you’re so good at this game okay enjoy about the game now about your birthday,well i was planning alot of things for your birthday but i couldn’t make it come true cuz you already know but u should enjoy this day with your family and friends babe i hope you stay happy and blessed always wishing u all the success and happiness in the world. I can bet the happiness and yk u already got blessed with me lmao well hope u have fun play this game my mama"},
+{t:"LETTER 5",b:"Dayumm this is supposed to be the 5th letter idk if u find all the letters in order or u found the last one first but anyways today indeed is a special day for me and you as you already know like your birthday and our first meeting that’s what it makes this day more special ,so u are indeed a gift from god you fell from the sky like the first rain in monsoon bring hope joy and peace omg im not good with words i should stop mb i love you babe with all my heart"}];
+const FINAL="You found every bunny beneath the stars, Kelly.\\n\\nThis little world was made for you. 💗";
+const c=document.getElementById('c'),x=c.getContext('2d');let W,H,playing=false;
+function fit(){W=innerWidth;H=innerHeight;c.width=W;c.height=H}fit();addEventListener('resize',fit);
+const MAP={w:1800,h:1300};let px=900,py=700,jx=0,jy=0,walk=0,got=0,ended=false;
+const B=[{x:240,y:240,c:'#ff9ec4'},{x:1560,y:260,c:'#7fd8ff'},{x:260,y:1060,c:'#ffe08a'},{x:1540,y:1040,c:'#a8f0b0'},{x:900,y:170,c:'#c9a8ff'}].map(o=>({...o,f:false}));
+const STARS=[],TREES=[],FLOWERS=[];
+for(let i=0;i<220;i++)STARS.push({x:Math.random()*MAP.w,y:Math.random()*MAP.h,s:Math.random()<.8?1:2,t:Math.random()*6});
+for(let i=0;i<70;i++)TREES.push({x:70+Math.random()*(MAP.w-140),y:70+Math.random()*(MAP.h-140),s:18+Math.random()*22});
+for(let i=0;i<220;i++)FLOWERS.push({x:Math.random()*MAP.w,y:Math.random()*MAP.h,c:['#ff5d8f','#ffd166','#7fd8ff','#a8f0b0'][i%4]});
+const keys={};addEventListener('keydown',e=>keys[e.key.toLowerCase()]=1);addEventListener('keyup',e=>keys[e.key.toLowerCase()]=0);
+const pad=document.getElementById('pad'),knob=document.getElementById('knob');let touching=false;
+function move(e){const t=e.touches?e.touches[0]:e,r=pad.getBoundingClientRect();let dx=t.clientX-r.left-60,dy=t.clientY-r.top-60,d=Math.hypot(dx,dy),m=45;if(d>m){dx*=m/d;dy*=m/d}knob.style.left=33+dx+'px';knob.style.top=33+dy+'px';jx=dx/m;jy=dy/m}
+pad.addEventListener('touchstart',e=>{touching=true;move(e);e.preventDefault()});pad.addEventListener('touchmove',e=>{if(touching)move(e);e.preventDefault()});['touchend','touchcancel'].forEach(v=>pad.addEventListener(v,()=>{touching=false;jx=jy=0;knob.style.left='33px';knob.style.top='33px'}));
+function startGame(){playing=true;document.getElementById('start').style.display='none'}
+function closePopup(){document.getElementById('popup').style.display='none'}
+function loop(){
+if(playing&&!ended){
+let mx=jx,my=jy;
+if(keys.w||keys.arrowup)my=-1;if(keys.s||keys.arrowdown)my=1;if(keys.a||keys.arrowleft)mx=-1;if(keys.d||keys.arrowright)mx=1;
+const l=Math.hypot(mx,my);if(l>1){mx/=l;my/=l}
+px=Math.max(18,Math.min(MAP.w-18,px+mx*3.4));py=Math.max(18,Math.min(MAP.h-18,py+my*3.4));
+if(l>.1)walk+=.3;
+for(const b of B)if(!b.f&&Math.hypot(b.x-px,b.y-py)<48){b.f=true;got++;document.getElementById('n').textContent=got;const L=LETTERS[B.indexOf(b)];document.getElementById('t').textContent=L.t;document.getElementById('b').textContent=L.b;document.getElementById('popup').style.display='grid'}
+if(got===5){ended=true;setTimeout(()=>{document.getElementById('t').textContent='ALL LETTERS FOUND';document.getElementById('b').textContent=FINAL;document.getElementById('popup').style.display='grid'},600)}
+}
+const cx=Math.max(0,Math.min(MAP.w-W,px-W/2)),cy=Math.max(0,Math.min(MAP.h-H,py-H/2));
+x.fillStyle='#070a1c';x.fillRect(0,0,W,H);x.save();x.translate(-cx,-cy);
+for(const s of STARS){const a=.4+.6*Math.abs(Math.sin(Date.now()/700+s.t));x.globalAlpha=a;x.fillStyle='#fff';x.fillRect(s.x,s.y,s.s,s.s)}x.globalAlpha=1;
+x.fillStyle='#12224a';x.fillRect(0,0,MAP.w,MAP.h);
+x.fillStyle='#0f1c3d';for(let i=0;i<MAP.w;i+=80)for(let j=0;j<MAP.h;j+=80)if((i+j)/80%2===0)x.fillRect(i,j,80,80);
+for(const f of FLOWERS){x.fillStyle=f.c;x.fillRect(f.x,f.y,4,4)}
+for(const t of TREES){x.fillStyle='#3b2a1d';x.fillRect(t.x-3,t.y,6,t.s);x.fillStyle='#174a2c';x.fillRect(t.x-t.s*.8,t.y-t.s*.9,t.s*1.6,t.s)}
+for(const b of B){x.fillStyle=b.f?'#fff':b.c;x.fillRect(b.x-9,b.y-9,18,14);x.fillRect(b.x-10,b.y-23,5,15);x.fillRect(b.x+5,b.y-23,5,15);x.fillStyle='#000';x.fillRect(b.x-5,b.y-4,3,3);x.fillRect(b.x+2,b.y-4,3,3);if(!b.f){x.fillStyle='#ff9ec4';x.font='16px monospace';x.textAlign='center';x.fillText('?',b.x,b.y-32)}}
+const bob=Math.round(Math.sin(walk)*2);x.save();x.translate(Math.round(px),Math.round(py+bob));
+x.fillStyle='#f8d9b0';x.fillRect(-8,-24,16,14);x.fillStyle='#c0392b';x.fillRect(-10,-31,20,9);for(let i=-1;i<2;i++)x.fillRect(i*7-2,-35,5,5);x.fillStyle='#000';x.fillRect(-5,-20,3,3);x.fillRect(2,-20,3,3);x.strokeStyle='#000';x.lineWidth=1;x.strokeRect(-8,-22,7,7);x.strokeRect(1,-22,7,7);x.fillStyle='#ff5d8f';x.fillRect(-8,-8,16,14);x.fillStyle='#2b3a8f';x.fillRect(-7,6,5,10);x.fillRect(2,6,5,10);x.restore();x.restore();requestAnimationFrame(loop)}
+loop();
+</script>
+</body>
+</html>
