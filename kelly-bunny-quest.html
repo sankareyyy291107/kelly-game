@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Kelly’s Bunny Quest</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; overflow:hidden; background:#0b1020; font-family:system-ui,sans-serif; }
+  #game { display:block; width:100vw; height:100vh; image-rendering:pixelated; touch-action:none; }
+  .ui { position:fixed; color:#fff; user-select:none; }
+  #hud { top:10px; left:10px; font-size:14px; background:rgba(10,14,30,.65); padding:8px 12px; border-radius:12px; border:1px solid rgba(255,255,255,.18); }
+  #hint { bottom:12px; left:50%; transform:translateX(-50%); font-size:13px; background:rgba(10,14,30,.65); padding:7px 12px; border-radius:10px; border:1px solid rgba(255,255,255,.18); text-align:center; max-width:92vw; }
+  #joy { bottom:22px; left:22px; width:130px; height:130px; border-radius:50%; background:rgba(255,255,255,.08); border:2px solid rgba(255,255,255,.25); }
+  #knob { position:absolute; width:56px; height:56px; border-radius:50%; background:rgba(255,255,255,.75); left:37px; top:37px; }
+  #letter { inset:0; display:none; place-items:center; background:rgba(4,6,16,.82); padding:18px; }
+  .card { max-width:520px; width:100%; background:#fff8f2; color:#3b2430; border:4px solid #f7a8c4; border-radius:18px; padding:22px; box-shadow:0 10px 40px rgba(0,0,0,.5); text-align:center; }
+  .card h2 { font-size:22px; margin-bottom:10px; color:#c94f7c; }
+  .card p { font-size:16px; line-height:1.5; white-space:pre-wrap; }
+  .btn { margin-top:16px; background:#c94f7c; color:#fff; border:0; padding:11px 20px; border-radius:999px; font-size:15px; font-weight:700; }
+  #win { inset:0; display:none; place-items:center; background:rgba(4,6,16,.9); padding:18px; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud" class="ui">🐰 Letters: <span id="count">0</span>/5</div>
+<div id="hint" class="ui">Move with the joystick or WASD / arrow keys. Walk close to a bunny to read its letter.</div>
+<div id="joy" class="ui"><div id="knob"></div></div>
+<div id="letter" class="ui"><div class="card"><h2 id="letterTitle"></h2><p id="letterBody"></p><button class="btn" onclick="closeLetter()">Close</button></div></div>
+<div id="win" class="ui"><div class="card"><h2>All letters collected 💌</h2><p id="winBody"></p><button class="btn" onclick="restart()">Play again</button></div></div>
+
+<script>
+const LETTERS = [
+  {title:"Bunny 1", body:"Put your first letter for Kelly here."},
+  {title:"Bunny 2", body:"Put your second letter for Kelly here."},
+  {title:"Bunny 3", body:"Put your third letter for Kelly here."},
+  {title:"Bunny 4", body:"Put your fourth letter for Kelly here."},
+  {title:"Bunny 5", body:"Put your fifth letter for Kelly here."}
+];
+const WIN_MESSAGE = "You found every bunny, Kelly. I hope these little letters remind you how much you mean to me. 💗";
+
+const cvs=document.getElementById('game'), ctx=cvs.getContext('2d');
+let W,H,DPR;
+function resize(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cvs.width=W*DPR;cvs.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0);}
+addEventListener('resize',resize);resize();
+
+const world={w:1800,h:1300};
+const player={x:900,y:650,r:16,speed:3.1,dir:0,anim:0};
+const bunnies=[
+ {x:250,y:250,color:'#ffb7c5',found:false},
+ {x:1550,y:300,color:'#a8e6ff',found:false},
+ {x:300,y:1050,color:'#ffe08a',found:false},
+ {x:1500,y:1000,color:'#c3f7c9',found:false},
+ {x:900,y:180,color:'#d9c2ff',found:false}
+];
+const trees=[],flowers=[];
+for(let i=0;i<45;i++)trees.push({x:60+Math.random()*(world.w-120),y:60+Math.random()*(world.h-120),s:20+Math.random()*22});
+for(let i=0;i<130;i++)flowers.push({x:Math.random()*world.w,y:Math.random()*world.h,c:['#ff9ec4','#ffe08a','#a8e6ff','#c3f7c9'][Math.floor(Math.random()*4)]});
+
+const keys={};
+addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+
+const joy=document.getElementById('joy'),knob=document.getElementById('knob');
+let joyActive=false,joyVec={x:0,y:0};
+function joyMove(e){const t=e.touches?e.touches[0]:e;const r=joy.getBoundingClientRect();let dx=t.clientX-(r.left+r.width/2),dy=t.clientY-(r.top+r.height/2);const d=Math.hypot(dx,dy),max=48;if(d>max){dx*=max/d;dy*=max/d;}knob.style.left=(37+dx)+'px';knob.style.top=(37+dy)+'px';joyVec={x:dx/max,y:dy/max};}
+joy.addEventListener('touchstart',e=>{joyActive=true;joyMove(e);e.preventDefault();});
+joy.addEventListener('touchmove',e=>{if(joyActive)joyMove(e);e.preventDefault();});
+['touchend','touchcancel'].forEach(ev=>joy.addEventListener(ev,()=>{joyActive=false;joyVec={x:0,y:0};knob.style.left='37px';knob.style.top='37px';}));
+
+let collected=0,openBunny=null;
+function update(){
+  let mx=joyVec.x,my=joyVec.y;
+  if(keys['w']||keys['arrowup'])my=-1;
+  if(keys['s']||keys['arrowdown'])my=1;
+  if(keys['a']||keys['arrowleft'])mx=-1;
+  if(keys['d']||keys['arrowright'])mx=1;
+  const len=Math.hypot(mx,my);
+  if(len>1){mx/=len;my/=len;}
+  player.x=Math.max(24,Math.min(world.w-24,player.x+mx*player.speed));
+  player.y=Math.max(24,Math.min(world.h-24,player.y+my*player.speed));
+  if(len>.05){player.dir=Math.atan2(my,mx);player.anim+=.18;}
+  for(const b of bunnies){if(!b.found&&Math.hypot(b.x-player.x,b.y-player.y)<48){openBunny=b;b.found=true;collected++;document.getElementById('count').textContent=collected;const L=LETTERS[bunnies.indexOf(b)];document.getElementById('letterTitle').textContent=L.title;document.getElementById('letterBody').textContent=L.body;document.getElementById('letter').style.display='grid';}}
+  if(collected===5){document.getElementById('winBody').textContent=WIN_MESSAGE;document.getElementById('win').style.display='grid';}
+}
+function closeLetter(){document.getElementById('letter').style.display='none';openBunny=null;}
+function restart(){location.reload();}
+
+function draw(){
+  const camX=Math.max(0,Math.min(world.w-W,player.x-W/2));
+  const camY=Math.max(0,Math.min(world.h-H,player.y-H/2));
+  ctx.fillStyle='#7ecb63';ctx.fillRect(0,0,W,H);
+  ctx.save();ctx.translate(-camX,-camY);
+  ctx.fillStyle='#6dbb57';for(let x=0;x<world.w;x+=80)for(let y=0;y<world.h;y+=80)if((x/80+y/80)%2===0)ctx.fillRect(x,y,80,80);
+  for(const f of flowers){ctx.fillStyle=f.c;ctx.fillRect(f.x,f.y,5,5);}
+  for(const t of trees){ctx.fillStyle='#7a4a2b';ctx.fillRect(t.x-4,t.y,8,t.s);ctx.fillStyle='#2f7d3a';ctx.beginPath();ctx.arc(t.x,t.y-t.s*.5,t.s*.75,0,7);ctx.fill();}
+  for(const b of bunnies){
+    ctx.fillStyle=b.found?'#ffffff':b.color;
+    ctx.beginPath();ctx.arc(b.x,b.y,13,0,7);ctx.fill();
+    ctx.fillStyle=b.found?'#ffffff':b.color;
+    ctx.fillRect(b.x-10,b.y-27,5,16);ctx.fillRect(b.x+5,b.y-27,5,16);
+    ctx.fillStyle='#2b2b2b';ctx.fillRect(b.x-6,b.y-4,3,3);ctx.fillRect(b.x+3,b.y-4,3,3);
+    if(!b.found){ctx.fillStyle='rgba(255,255,255,.9)';ctx.font='bold 14px system-ui';ctx.textAlign='center';ctx.fillText('💌',b.x,b.y-36);}
+  }
+  const bob=Math.sin(player.anim)*2;
+  ctx.save();ctx.translate(player.x,player.y+bob);
+  ctx.fillStyle='#f6d7b0';ctx.beginPath();ctx.arc(0,-16,13,0,7);ctx.fill();
+  ctx.fillStyle='#c0392b';ctx.beginPath();ctx.arc(0,-20,15,Math.PI,0);ctx.fill();
+  for(let i=-2;i<=2;i++){ctx.beginPath();ctx.arc(i*5,-31,4,0,7);ctx.fill();}
+  ctx.fillStyle='#111';ctx.fillRect(-6,-18,3,3);ctx.fillRect(3,-18,3,3);
+  ctx.strokeStyle='#111';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(-4.5,-16.5,4,0,7);ctx.stroke();ctx.beginPath();ctx.arc(4.5,-16.5,4,0,7);ctx.stroke();
+  ctx.fillStyle='#ff5d8f';ctx.fillRect(-9,-2,18,16);
+  ctx.fillStyle='#3b4a9f';ctx.fillRect(-8,14,6,12);ctx.fillRect(2,14,6,12);
+  ctx.restore();
+  ctx.restore();
+  requestAnimationFrame(draw);
+}
+draw();
+setInterval(update,16);
+</script>
+</body>
+</html>
